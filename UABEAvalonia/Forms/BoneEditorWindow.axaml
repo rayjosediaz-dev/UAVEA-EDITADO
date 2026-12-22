@@ -1,0 +1,101 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="UABEAvalonia.BoneEditorWindow"
+        Title="Editor inteligente de huesos" Width="1160" Height="730"
+        MinWidth="870" MinHeight="640"
+        Icon="/Assets/uabeavalonia16.ico"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="18" RowDefinitions="Auto,*,Auto">
+    <StackPanel Spacing="5" Margin="0,0,0,16">
+      <TextBlock Text="Editor de huesos" FontWeight="Bold" FontSize="25"/>
+      <TextBlock Text="Edición local de modelos Unity • El archivo no cambia hasta guardarlo en UABEA."
+                 TextWrapping="Wrap" Opacity="0.75"/>
+    </StackPanel>
+
+    <Grid Grid.Row="1" ColumnDefinitions="300,*">
+      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="0,0,16,0">
+        <TextBlock Text="Huesos detectados" FontWeight="SemiBold" FontSize="16" Margin="0,0,0,8"/>
+        <TextBlock Grid.Row="1" Name="scanStatus" Text="Analizando mallas esqueléticas…" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <TextBox Grid.Row="2" Name="searchBox" Watermark="Buscar por nombre, archivo o ID" Margin="0,0,0,8"/>
+        <ListBox Grid.Row="3" Name="boneList" SelectionMode="Multiple">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="2,4"/>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Button Grid.Row="4" Name="rescanButton" Content="Volver a detectar" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" Margin="0,10,0,0"/>
+      </Grid>
+
+      <ScrollViewer Grid.Column="1">
+        <StackPanel Spacing="12" Margin="0,0,8,0">
+          <TextBlock Name="selectedName" Text="Selecciona un hueso" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock Name="selectedId" TextWrapping="Wrap" Opacity="0.75"/>
+          <TextBlock Name="groupLabel" TextWrapping="Wrap" Opacity="0.8"/>
+          <WrapPanel>
+            <Button Name="skeletonButton" Content="Esqueleto 3D" Margin="0,0,8,6"/>
+            <Button Name="undoButton" Content="Deshacer" Margin="0,0,8,6"/>
+            <Button Name="redoButton" Content="Rehacer" Margin="0,0,8,6"/>
+          </WrapPanel>
+          <TextBlock Text="Instrucción" FontSize="15" FontWeight="SemiBold"/>
+          <TextBox Name="instructionBox" Watermark="Ejemplo: gira alrededor del eje Z 15 grados"
+                   AcceptsReturn="False" TextWrapping="Wrap" MaxLength="300"/>
+          <TextBlock Text="Puedes mover una posición (relativo), fijarla (absoluto), girar sobre un eje propio o cambiar la escala. Puedes encadenar operaciones separadas por punto y coma. Selecciona varios huesos en la lista para aplicar al grupo."
+                     TextWrapping="Wrap" Opacity="0.8"/>
+          <WrapPanel>
+            <Button Name="previewButton" Content="Previsualizar" Margin="0,0,8,6"/>
+            <Button Name="restoreButton" Content="Previsualizar restauración" Margin="0,0,8,6"/>
+            <Button Name="discardButton" Content="Descartar vista previa" Margin="0,0,0,6"/>
+          </WrapPanel>
+
+          <Border BorderBrush="#78808A" BorderThickness="1" CornerRadius="6" Padding="12">
+            <Grid ColumnDefinitions="100,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+              <TextBlock Grid.ColumnSpan="4" Text="Comparación numérica · coordenadas locales" FontWeight="SemiBold" Margin="0,0,0,12" TextWrapping="Wrap"/>
+              <TextBlock Grid.Row="1" Text="Campo" FontWeight="SemiBold" Margin="0,0,0,8"/>
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="Original" FontWeight="SemiBold"/>
+              <TextBlock Grid.Row="1" Grid.Column="2" Text="Actual" FontWeight="SemiBold"/>
+              <TextBlock Grid.Row="1" Grid.Column="3" Text="Propuesto" FontWeight="SemiBold"/>
+              <TextBlock Grid.Row="2" Text="Posición" Margin="0,8"/>
+              <TextBlock Grid.Row="2" Grid.Column="1" Name="originalPosition" Margin="0,8,4,8" Text="—"/>
+              <TextBlock Grid.Row="2" Grid.Column="2" Name="currentPosition" Margin="0,8,4,8" Text="—"/>
+              <TextBlock Grid.Row="2" Grid.Column="3" Name="proposedPosition" Margin="0,8,4,8" Text="—"/>
+              <TextBlock Grid.Row="3" Text="Rotación&#10;(cuaternión)" Margin="0,8"/>
+              <TextBlock Grid.Row="3" Grid.Column="1" Name="originalRotation" Margin="0,8,4,8" Text="—"/>
+              <TextBlock Grid.Row="3" Grid.Column="2" Name="currentRotation" Margin="0,8,4,8" Text="—"/>
+              <TextBlock Grid.Row="3" Grid.Column="3" Name="proposedRotation" Margin="0,8,4,8" Text="—"/>
+              <TextBlock Grid.Row="4" Text="Escala" Margin="0,8"/>
+              <TextBlock Grid.Row="4" Grid.Column="1" Name="originalScale" Margin="0,8,4,8" Text="—"/>
+              <TextBlock Grid.Row="4" Grid.Column="2" Name="currentScale" Margin="0,8,4,8" Text="—"/>
+              <TextBlock Grid.Row="4" Grid.Column="3" Name="proposedScale" Margin="0,8,4,8" Text="—"/>
+            </Grid>
+          </Border>
+
+          <Border BorderBrush="#78808A" BorderThickness="1" CornerRadius="6" Padding="10">
+            <StackPanel Spacing="5">
+              <TextBlock Text="Vista esquemática de la transformación local" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <Viewbox Stretch="Uniform" MaxHeight="165" HorizontalAlignment="Center">
+                <Canvas Name="poseCanvas" Width="480" Height="165" ClipToBounds="True"/>
+              </Viewbox>
+              <TextBlock Text="X: rojo • Y: verde • Z: azul. Ambas vistas usan la misma escala. No es un render de la malla."
+                         TextWrapping="Wrap" Opacity="0.75"/>
+            </StackPanel>
+          </Border>
+
+          <TextBox Name="batchPreview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="150"
+                   IsVisible="False"/>
+          <TextBlock Name="editStatus" Text="La vista previa no altera el recurso." TextWrapping="Wrap"/>
+          <Button Name="applyButton" Content="Aplicar al recurso" IsEnabled="False"
+                  HorizontalAlignment="Left" Padding="18,8"/>
+          <TextBlock Text="«Original» corresponde a la primera detección válida en esta ventana de información de UABEA. La restauración también requiere aplicar y guardar."
+                     TextWrapping="Wrap" Opacity="0.75"/>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,14,0,0">
+      <TextBlock Name="saveHint" VerticalAlignment="Center" TextWrapping="Wrap" Opacity="0.8"/>
+      <Button Grid.Column="1" Name="closeButton" Content="Volver a recursos" Padding="14,7" Margin="12,0,0,0"/>
+    </Grid>
+  </Grid>
+</Window>
