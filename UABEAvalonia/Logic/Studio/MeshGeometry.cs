@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using AssetsTools.NET;
+using AssetsTools.NET.Extra;
 
 namespace UABEAvalonia.Studio
 {
