@@ -58,6 +58,7 @@ namespace UABEAvalonia
             menuAdd.Click += MenuAdd_Click;
             menuSave.Click += MenuSave_Click;
             menuSaveAs.Click += MenuSaveAs_Click;
+            menuExportAllJsonZip.Click += MenuExportAllJsonZip_Click;
             menuCreatePackageFile.Click += MenuCreatePackageFile_Click;
             menuClose.Click += MenuClose_Click;
             menuSearchByName.Click += MenuSearchByName_Click;
@@ -183,6 +184,126 @@ namespace UABEAvalonia
             filteredOutTypeIds = new HashSet<AssetClassID>();
 
             ChangedAssetsDatas = new List<Tuple<AssetsFileInstance, byte[]>>();
+        }
+
+        private bool bulkExportActive;
+
+        private async void MenuExportAllJsonZip_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (bulkExportActive || Workspace == null)
+                return;
+            if (Workspace.LoadedAssets.Count == 0)
+            {
+                await MessageBoxUtil.ShowDialog(this, "Exportar JSON", "No hay recursos cargados.");
+                return;
+            }
+
+            bulkExportActive = true;
+            menuExportAllJsonZip.IsEnabled = false;
+            try
+            {
+                var selectedFile = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = "Exportar todos los recursos a ZIP",
+                    DefaultExtension = "zip",
+                    SuggestedFileName = "recursos-unity",
+                    FileTypeChoices = new List<FilePickerFileType>
+                    {
+                        new FilePickerFileType("Archivo ZIP") { Patterns = new List<string> { "*.zip" } }
+                    }
+                });
+                string? destination = FileDialogUtils.GetSaveFileDialogFile(selectedFile);
+                if (destination == null)
+                    return;
+
+                destination = Path.GetFullPath(destination);
+                if (!destination.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("El archivo de destino debe tener extensión .zip.");
+                foreach (var file in Workspace.LoadedFiles)
+                {
+                    if (SamePath(destination, file.path) || SamePath(destination, file.parentBundle?.path))
+                        throw new IOException("El destino no puede ser un archivo de origen.");
+                }
+
+                string? oldTitle = Title;
+                ZipExportResult result;
+                try
+                {
+                    Title = "Exportando todos los recursos…";
+                    // Keep the existing reader on the UI thread: AssetsTools streams and
+                    // workspace edits are shared, not safe to read from concurrent workers.
+                    result = BulkAssetZip.Export(destination, BuildZipAssets());
+                }
+                finally
+                {
+                    Title = oldTitle;
+                }
+
+                await MessageBoxUtil.ShowDialog(this, "Exportación completada",
+                    $"JSON: {result.Json}\nBinarios: {result.Binary}\nFallidos: {result.Failed}\n\n" +
+                    $"ZIP: {destination}\nConsulta manifest.json y errores.txt.");
+            }
+            catch (Exception ex)
+            {
+                await MessageBoxUtil.ShowDialog(this, "Error de exportación", ex.Message);
+            }
+            finally
+            {
+                menuExportAllJsonZip.IsEnabled = true;
+                bulkExportActive = false;
+            }
+        }
+
+        private static bool SamePath(string destination, string? source)
+        {
+            return !string.IsNullOrEmpty(source) &&
+                string.Equals(destination, Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private IEnumerable<ZipAsset> BuildZipAssets()
+        {
+            foreach (var cont in Workspace.LoadedAssets.Values.ToArray())
+            {
+                AssetNameUtils.GetDisplayNameFast(Workspace, cont, false, out string name, out string type);
+                yield return new ZipAsset(
+                    Workspace.LoadedFiles.IndexOf(cont.FileInstance),
+                    cont.FileInstance.path, cont.PathId, cont.ClassId, type, name,
+                    output =>
+                    {
+                        var field = Workspace.GetBaseField(cont);
+                        if (field == null || ReferenceEquals(field, AssetTypeValueField.DUMMY_FIELD))
+                            throw new InvalidDataException("No se pudo deserializar el objeto.");
+                        if ((cont.ClassId == (int)AssetClassID.MonoBehaviour || cont.ClassId < 0) &&
+                            !cont.FileInstance.file.Metadata.TypeTreeEnabled && Workspace.am.MonoTempGenerator == null)
+                            throw new InvalidDataException("Falta la plantilla MonoBehaviour completa.");
+
+                        using var writer = new StreamWriter(output, new System.Text.UTF8Encoding(false), 65536, true);
+                        new AssetImportExport().DumpJsonAsset(writer, field, true);
+                    },
+                    output =>
+                    {
+                        var input = cont.FileReader?.BaseStream ??
+                            throw new IOException("No hay un lector binario disponible.");
+                        long previous = input.Position;
+                        try
+                        {
+                            input.Position = cont.FilePosition;
+                            long remaining = cont.Size;
+                            byte[] buffer = new byte[65536];
+                            while (remaining > 0)
+                            {
+                                int read = input.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
+                                if (read == 0) throw new EndOfStreamException("Objeto binario incompleto.");
+                                output.Write(buffer, 0, read);
+                                remaining -= read;
+                            }
+                        }
+                        finally
+                        {
+                            input.Position = previous;
+                        }
+                    });
+            }
         }
 
         private async void MenuAdd_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1351,6 +1472,7 @@ namespace UABEAvalonia
 
         private async void Workspace_MonoTemplateLoadFailed(string path)
         {
+            if (bulkExportActive) return;
             await MessageBoxUtil.ShowDialog(
                 this, "Error",
                 "MonoBehaviour template info failed to load.\n" +

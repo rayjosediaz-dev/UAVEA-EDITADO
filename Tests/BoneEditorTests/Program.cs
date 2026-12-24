@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.IO.Compression;
+using UABEAvalonia;
 using UABEAvalonia.BoneEditor;
 using UABEAvalonia.Studio;
 using System.Text;
@@ -87,3 +89,62 @@ Require(BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(bi
 try { MeshExport.Obj(points,new[]{0,1,3},new MemoryStream()); throw new Exception("Expected rejected index."); }
 catch (InvalidDataException) { passed++; }
 Console.WriteLine($"Editor: {passed} comprobaciones correctas.");
+
+
+// Synthetic assets: no proprietary sample is needed to verify packaging.
+string zipDir = Path.Combine(Path.GetTempPath(), "uabea-zip-test-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(zipDir);
+try
+{
+    string zipPath = Path.Combine(zipDir, "all.zip");
+    void Json(Stream s) => s.Write(Encoding.UTF8.GetBytes("{\"m_Name\":\"Prueba\",\"value\":7}"));
+    void Raw(Stream s) => s.Write(new byte[] { 0, 42, 255 });
+    void BadJson(Stream s) { s.WriteByte(123); throw new InvalidDataException("Synthetic unsupported type"); }
+    void BadRaw(Stream s) { s.WriteByte(42); throw new EndOfStreamException("Synthetic truncated data"); }
+    var assets = new[]
+    {
+        new ZipAsset(0, "test.assets", long.MinValue, 1, "GameObject", "../Prueba:1", Json, Raw),
+        new ZipAsset(1, "test.assets", long.MinValue, 1, "GameObject", "../Prueba:1", Json, Raw),
+        new ZipAsset(1, "test.assets", 10, 2, "Unknown", "fallback", BadJson, Raw),
+        new ZipAsset(1, "test.assets", 11, 2, "Unknown", "failure", BadJson, BadRaw)
+    };
+    var result = BulkAssetZip.Export(zipPath, assets);
+    Require(result == new ZipExportResult(2, 1, 1), "bulk counts");
+    using (var archive = ZipFile.OpenRead(zipPath))
+    {
+        Require(archive.Entries.Count == 5, "no partial or missing entries");
+        Require(archive.Entries.Select(e => e.FullName).Distinct().Count() == 5, "unique names across files");
+        Require(archive.Entries.All(e => !e.FullName.Split('/').Any(p => p == "..") && !e.FullName.Contains(':')), "safe ZIP paths");
+        using var manifestStream = archive.GetEntry("manifest.json")!.Open();
+        using var manifest = JsonDocument.Parse(manifestStream);
+        var items = manifest.RootElement.GetProperty("objects");
+        Require(items.GetArrayLength() == 4, "every object in manifest");
+        Require(items[0].GetProperty("pathId").GetString() == long.MinValue.ToString(), "lossless 64-bit PathID");
+        Require(items[0].GetProperty("name").GetString() == "../Prueba:1", "original name preserved");
+        using var jsonStream = archive.GetEntry(items[0].GetProperty("entry").GetString()!)!.Open();
+        using var jsonAsset = JsonDocument.Parse(jsonStream);
+        Require(jsonAsset.RootElement.GetProperty("value").GetInt32() == 7, "valid JSON object");
+        using var rawStream = archive.GetEntry(items[2].GetProperty("entry").GetString()!)!.Open();
+        using var raw = new MemoryStream();
+        rawStream.CopyTo(raw);
+        Require(raw.ToArray().SequenceEqual(new byte[] { 0, 42, 255 }), "exact binary fallback");
+        Require(items[3].GetProperty("entry").ValueKind == JsonValueKind.Null, "failed has no entry");
+        Require(items[3].GetProperty("rawError").GetString()!.Contains("truncated"), "error reported");
+        Require(archive.GetEntry("errores.txt") != null, "error report exists");
+    }
+    var before = File.ReadAllBytes(zipPath);
+    IEnumerable<ZipAsset> FailEnumeration()
+    {
+        yield return assets[0];
+        throw new InvalidOperationException("Synthetic interrupted export");
+    }
+    try { BulkAssetZip.Export(zipPath, FailEnumeration()); throw new Exception("Expected failure"); }
+    catch (InvalidOperationException) { }
+    Require(File.ReadAllBytes(zipPath).SequenceEqual(before), "existing ZIP survives fatal export");
+    Require(Directory.GetFiles(zipDir).Length == 1, "temporary files cleaned");
+}
+finally
+{
+    Directory.Delete(zipDir, true);
+}
+Console.WriteLine($"Editor y ZIP: {passed} comprobaciones correctas.");
