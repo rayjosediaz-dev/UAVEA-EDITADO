@@ -18,6 +18,7 @@
         <MenuItem Header="Guardar" HotKey="Ctrl+S" InputGesture="Ctrl+S" Name="menuSave" />
         <MenuItem Header="Guardar como…" HotKey="Ctrl+Shift+S" InputGesture="Ctrl+Shift+S" Name="menuSaveAs" />
         <Separator />
+        <MenuItem Header="Exportar ZIP (archivos extraídos)" Name="menuExportZip" />
         <MenuItem Header="Comprimir" HotKey="Ctrl+M" InputGesture="Ctrl+M" Name="menuCompress" />
         <MenuItem Header="Salir" HotKey="Ctrl+Q" InputGesture="Ctrl+Q" Name="menuExit" />
       </MenuItem>

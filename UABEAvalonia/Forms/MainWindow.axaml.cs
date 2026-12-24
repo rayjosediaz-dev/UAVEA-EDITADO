@@ -8,6 +8,8 @@ using Avalonia.Platform.Storage;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
+using System.Text;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,6 +47,7 @@ namespace UABEAvalonia
             menuSave.Click += MenuSave_Click;
             menuSaveAs.Click += MenuSaveAs_Click;
             menuCompress.Click += MenuCompress_Click;
+            menuExportZip.Click += MenuExportZip_Click;
             menuExit.Click += MenuExit_Click;
             menuToggleDarkTheme.Click += MenuToggleDarkTheme_Click;
             menuToggleCpp2Il.Click += MenuToggleCpp2Il_Click;
@@ -470,6 +473,105 @@ namespace UABEAvalonia
                 AssetsFileReader bundleReader = BundleInst.file.DataReader;
                 bundleReader.Position = dirInf.Offset;
                 bundleReader.BaseStream.CopyToCompat(fileStream, dirInf.DecompressedSize);
+            }
+        }
+
+        // Exporta los archivos internos de un UnityFS ya cargado sin alterar el original.
+        // No realiza descifrado criptográfico ni elimina protecciones del contenido.
+        private async void MenuExportZip_Click(object? sender, RoutedEventArgs e)
+        {
+            if (BundleInst == null)
+            {
+                await MessageBoxUtil.ShowDialog(this, "Exportar ZIP", "Primero abre un bundle UnityFS compatible.");
+                return;
+            }
+
+            var selected = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions()
+            {
+                Title = "Guardar ZIP de archivos extraídos",
+                SuggestedFileName = Path.GetFileNameWithoutExtension(BundleInst.name) + "_extraido.zip",
+                FileTypeChoices = new List<FilePickerFileType>()
+                {
+                    new FilePickerFileType("ZIP") { Patterns = new List<string>() { "*.zip" } }
+                }
+            });
+            string? destination = FileDialogUtils.GetSaveFileDialogFile(selected);
+            if (string.IsNullOrWhiteSpace(destination))
+                return;
+            if (!destination.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                destination += ".zip";
+
+            string zipPath = Path.GetFullPath(destination);
+            if (string.Equals(zipPath, Path.GetFullPath(BundleInst.path), StringComparison.OrdinalIgnoreCase))
+            {
+                await MessageBoxUtil.ShowDialog(this, "Exportar ZIP", "Elige un destino distinto del archivo original.");
+                return;
+            }
+
+            int exported = 0;
+            var errors = new List<string>();
+            try
+            {
+                using (var output = new FileStream(zipPath, FileMode.Create, FileAccess.Write))
+                using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: false))
+                {
+                    var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (BundleWorkspaceItem item in Workspace.Files)
+                    {
+                        if (item == null || item.IsRemoved)
+                            continue;
+
+                        // El nombre debe ser relativo: no permitir rutas absolutas ni escapes.
+                        string name = item.Name.Replace('\\', '/');
+                        string[] segments = name.Split('/');
+                        if (string.IsNullOrWhiteSpace(name) || name.StartsWith("/", StringComparison.Ordinal) ||
+                            segments.Any(s => s.Length == 0 || s == "." || s == ".." || s.Contains(':')) ||
+                            string.Equals(name, "_errores_exportacion.txt", StringComparison.OrdinalIgnoreCase))
+                        {
+                            errors.Add(item.Name + ": ruta insegura o vacía");
+                            continue;
+                        }
+                        if (!usedNames.Add(name))
+                        {
+                            errors.Add(item.Name + ": nombre duplicado");
+                            continue;
+                        }
+
+                        try
+                        {
+                            Stream data = item.Stream;
+                            if (!data.CanSeek || !data.CanRead)
+                                throw new InvalidOperationException("No se puede leer el contenido");
+                            data.Position = 0;
+                            var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+                            using (var entryStream = entry.Open())
+                            {
+                                data.CopyTo(entryStream);
+                            }
+                            exported++;
+                        }
+                        catch (Exception ex)
+                        {
+                            errors.Add(item.Name + ": " + ex.Message);
+                        }
+                    }
+                    // Registro explícito de las entradas omitidas, si las hubiera.
+                    if (errors.Count > 0)
+                    {
+                        var log = archive.CreateEntry("_errores_exportacion.txt");
+                        using var writer = new StreamWriter(log.Open(), Encoding.UTF8);
+                        writer.WriteLine("No todos los archivos pudieron exportarse:");
+                        foreach (string error in errors)
+                            writer.WriteLine(error);
+                    }
+                }
+
+                await MessageBoxUtil.ShowDialog(this, "Exportación ZIP terminada",
+                    $"Archivos exportados: {exported}. Omitidos: {errors.Count}.\\nDestino: {zipPath}");
+            }
+            catch (Exception ex)
+            {
+                await MessageBoxUtil.ShowDialog(this, "Error al exportar ZIP", ex.Message);
             }
         }
 
