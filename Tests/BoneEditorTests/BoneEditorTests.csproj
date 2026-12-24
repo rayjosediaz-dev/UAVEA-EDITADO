@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../UABEAvalonia/Logic/BoneEditor/BonePose.cs" Link="BonePose.cs" />
     <Compile Include="../../UABEAvalonia/Logic/Studio/MeshExport.cs" Link="MeshExport.cs" />
+    <Compile Include="../../UABEAvalonia/Logic/BulkAssetZip.cs" Link="BulkAssetZip.cs" />
   </ItemGroup>
 </Project>

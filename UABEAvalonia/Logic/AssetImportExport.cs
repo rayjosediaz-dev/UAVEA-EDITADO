@@ -178,12 +178,17 @@ namespace UABEAvalonia
 
         public void DumpJsonAsset(StreamWriter sw, AssetTypeValueField baseField)
         {
+            DumpJsonAsset(sw, baseField, false);
+        }
+
+        public void DumpJsonAsset(StreamWriter sw, AssetTypeValueField baseField, bool strict)
+        {
             this.sw = sw;
-            JToken jBaseField = RecurseJsonDump(baseField, false);
+            JToken jBaseField = RecurseJsonDump(baseField, false, strict);
             sw.Write(jBaseField.ToString());
         }
 
-        private JToken RecurseJsonDump(AssetTypeValueField field, bool uabeFlavor)
+        private JToken RecurseJsonDump(AssetTypeValueField field, bool uabeFlavor, bool strict)
         {
             AssetTypeTemplateField template = field.TemplateField;
 
@@ -197,7 +202,7 @@ namespace UABEAvalonia
                 {
                     for (int i = 0; i < field.Children.Count; i++)
                     {
-                        jArray.Add(RecurseJsonDump(field.Children[i], uabeFlavor));
+                        jArray.Add(RecurseJsonDump(field.Children[i], uabeFlavor, strict));
                     }
                 }
                 else
@@ -233,7 +238,7 @@ namespace UABEAvalonia
                             AssetValueType.String => field.AsString,
                             AssetValueType.Float => field.AsFloat,
                             AssetValueType.Double => field.AsDouble,
-                            _ => "invalid value"
+                            _ => strict ? throw new NotSupportedException($"Tipo de valor no compatible: {evt}") : "invalid value"
                         };
 
                         return (JValue)JToken.FromObject(value);
@@ -262,7 +267,7 @@ namespace UABEAvalonia
 
                                 foreach (AssetTypeValueField child in refObj.data)
                                 {
-                                    jObjData.Add(child.FieldName, RecurseJsonDump(child, uabeFlavor));
+                                    jObjData.Add(child.FieldName, RecurseJsonDump(child, uabeFlavor, strict));
                                 }
 
                                 JObject jObjRefObject;
@@ -308,7 +313,7 @@ namespace UABEAvalonia
 
                     foreach (AssetTypeValueField child in field)
                     {
-                        jObject.Add(child.FieldName, RecurseJsonDump(child, uabeFlavor));
+                        jObject.Add(child.FieldName, RecurseJsonDump(child, uabeFlavor, strict));
                     }
 
                     return jObject;
