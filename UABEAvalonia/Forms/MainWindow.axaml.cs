@@ -512,7 +512,7 @@ namespace UABEAvalonia
             var errors = new List<string>();
             try
             {
-                using (var output = new FileStream(zipPath, FileMode.CreateNew, FileAccess.Write))
+                using (var output = new FileStream(zipPath, FileMode.Create, FileAccess.Write))
                 using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: false))
                 {
                     var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -525,7 +525,8 @@ namespace UABEAvalonia
                         string name = item.Name.Replace('\\', '/');
                         string[] segments = name.Split('/');
                         if (string.IsNullOrWhiteSpace(name) || name.StartsWith("/", StringComparison.Ordinal) ||
-                            segments.Any(s => s.Length == 0 || s == "." || s == ".." || s.Contains(':')))
+                            segments.Any(s => s.Length == 0 || s == "." || s == ".." || s.Contains(':')) ||
+                            string.Equals(name, "_errores_exportacion.txt", StringComparison.OrdinalIgnoreCase))
                         {
                             errors.Add(item.Name + ": ruta insegura o vacía");
                             continue;
